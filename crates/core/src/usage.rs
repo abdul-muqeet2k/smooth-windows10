@@ -158,6 +158,20 @@ pub fn claude(json: &str, seen: i64) -> Option<Plan> {
     (!windows.is_empty()).then(|| Plan { id: "claude".into(), name: "Claude".into(), maker: "Claude".into(), windows, seen, spare: 0 })
 }
 
+/// What Claude Code remembers of the limits in its own `.claude.json`, wherever it is used: in a
+/// terminal or in an editor. A limit nothing was used of has no end, and is not shown.
+pub fn claude_cache(json: &str) -> Option<Plan> {
+    let v: Value = serde_json::from_str(json).ok()?;
+    let c = v.get("cachedUsageUtilization")?;
+    let win = |k: &str, length: i64| {
+        let w = c.get("utilization")?.get(k)?;
+        Some(Window { label: String::new(), used: num(w, &["utilization"])? as f32, resets_at: moment(w.get("resets_at")?)?, length })
+    };
+    let windows: Vec<_> = [win("five_hour", 5 * 3600), win("seven_day", 7 * DAY)].into_iter().flatten().collect();
+    let seen = moment(c.get("fetchedAtMs")?)?;
+    (!windows.is_empty()).then(|| Plan { id: "claude".into(), name: "Claude".into(), maker: "Claude".into(), windows, seen, spare: 0 })
+}
+
 /// The last limits recorded in a Codex session file (one JSON object per line).
 pub fn codex(jsonl: &str, seen: i64) -> Option<Plan> {
     jsonl.lines().rev().filter(|l| l.contains("rate_limits")).find_map(|l| {
@@ -261,6 +275,13 @@ mod tests {
         assert_eq!(p.windows, [win(34.0, 1000, 18000), win(58.5, 2000, 7 * DAY)]);
         assert_eq!(claude(r#"{"rate_limits":{}}"#, 0), None);
         assert_eq!(claude("nope", 0), None);
+    }
+    #[test]
+    fn reads_what_claude_remembers() {
+        let t = r#"{"cachedUsageUtilization":{"fetchedAtMs":1782290000500,"utilization":{"five_hour":{"utilization":0,"resets_at":null},"seven_day":{"utilization":58,"resets_at":"1970-01-02T00:00:00+00:00"}}}}"#;
+        let p = claude_cache(t).unwrap();
+        assert_eq!((p.windows, p.seen), (vec![win(58.0, DAY, 7 * DAY)], 1_782_290_000));
+        assert_eq!(claude_cache("{}"), None);
     }
     #[test]
     fn reads_the_last_codex_line() {

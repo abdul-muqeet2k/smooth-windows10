@@ -20,6 +20,7 @@ Unzip it and run `smooth.exe`. To try it next to your normal taskbar first, run 
 - **Size:** the bar can be 22 to 70 px high, the icons 12 to 48 px (*Settings → Bar*).
 - **Background:** solid like the Windows taskbar, blurred, or none.
 - **Start:** long names take two lines; uninstallers and 32-bit twins are left out of the list (*Settings → Start and search → Tidy app list*).
+- **AI limits:** those of Claude also show when you use it in an editor like VS Code (*Settings → AI limits → Connect*).
 - **Greeting:** the words in the middle can be switched off (*Settings → Bar*).
 - **Updates are off,** because an official update would replace this version. Look here for new ones.
 
@@ -145,6 +146,8 @@ Needs Windows 11 on x64. So far it has run on one build of Windows, 26300.
 - Explorer on Windows 10 keeps showing its taskbars again, so they are made invisible and let clicks through instead of being hidden (`crates/platform/src/taskbar.rs`);
 - the height of the bar (22–70 px, 30 by default) and the size of the icons (12–48 px, 18 by default) can be set, and everything on the bar follows them;
 - the bar can have a background along the whole edge like the taskbar of Windows, solid or blurred, or none (*Settings → Bar → Background*). Live blur needs *Transparency effects* in the Windows settings; without them the blurred wallpaper stands in;
+- the limits of Claude also come from what Claude Code remembers in `.claude.json`, so they work with editors too, once it is connected in the settings; nothing is signed in to;
+- programs whose icon is only in their shortcut show it;
 - the app list in Start is tidied and long names take two lines, and the greeting in the pill can be switched off;
 - icons no longer grow under the pointer unless *Magnify icons* is on, memory and disks are painted only when their numbers change, and the numbers are read every 3 seconds instead of 2.
 

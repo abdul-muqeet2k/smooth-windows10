@@ -367,6 +367,10 @@ pub fn limits(link: &Link, cfg: &smooth_core::config::Ai) {
     thread("limits", move || {
         let f = claude_file();
         let mut all: Vec<Plan> = std::fs::read_to_string(&f).ok().and_then(|t| usage::claude(&t, age(&f)?)).into_iter().collect();
+        // Editors do not run the status line, but Claude Code remembers the limits there as well.
+        if crate::install::claude_ready() {
+            all.extend(crate::install::claude_memory().and_then(|p| usage::claude_cache(&std::fs::read_to_string(p).ok()?)));
+        }
         if cfg.codex {
             all.extend(codex());
         }

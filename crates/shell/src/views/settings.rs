@@ -358,7 +358,7 @@ fn rows(l: &mut List, p: Page) {
             if st.claude_ready {
                 l.row("Claude Code", tr("Connected: limits update while you use it"), 0.0);
             } else {
-                l.button("Claude Code", tr("Reads your limits from its status line, never your account"), tr("Connect"), Act::ClaudeSetup);
+                l.button("Claude Code", tr("Reads what it writes down on this PC"), tr("Connect"), Act::ClaudeSetup);
             }
             l.toggle("Codex", tr("Reads what it writes down on this PC"), cfg.ai.codex, |c| c.ai.codex ^= true);
             for (i, s) in cfg.ai.sources.iter().enumerate() {

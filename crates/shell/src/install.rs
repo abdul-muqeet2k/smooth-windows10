@@ -166,6 +166,11 @@ const FLAG: &str = "--claude-statusline";
 fn claude_settings() -> PathBuf {
     std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from).unwrap_or_else(|| folder("USERPROFILE", ".claude")).join("settings.json")
 }
+/// Where Claude Code keeps what it remembers: next to its folder, or in the one it was given.
+pub fn claude_memory() -> Option<PathBuf> {
+    let dir = std::env::var_os("CLAUDE_CONFIG_DIR").or_else(|| std::env::var_os("USERPROFILE"))?;
+    Some(PathBuf::from(dir).join(".claude.json"))
+}
 /// The status line the user had before, which keeps working.
 fn earlier_line() -> PathBuf {
     util::data_dir().join("claude-line.txt")
