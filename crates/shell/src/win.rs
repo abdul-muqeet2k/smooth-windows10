@@ -251,6 +251,33 @@ pub fn host() -> Result<isize> {
     }
 }
 
+/// Windows 10 does not know the attribute that lets a window see what is behind it. There the same is an
+/// "accent" of the window, set by a function that is not in the documentation. Without it, live glass is black.
+fn backdrop_before_11(h: HWND) {
+    use windows::Win32::System::LibraryLoader::GetProcAddress;
+    #[repr(C)]
+    struct Accent {
+        state: u32,
+        flags: u32,
+        color: u32,
+        animation: u32,
+    }
+    #[repr(C)]
+    struct Attribute {
+        what: u32,
+        data: *mut Accent,
+        size: usize,
+    }
+    const ACCENT_POLICY: u32 = 19;
+    const HOST_BACKDROP: u32 = 5;
+    unsafe {
+        let Some(f) = GetModuleHandleW(w!("user32.dll")).ok().and_then(|m| GetProcAddress(m, s!("SetWindowCompositionAttribute"))) else { return };
+        let f: unsafe extern "system" fn(HWND, *mut Attribute) -> BOOL = std::mem::transmute(f);
+        let mut accent = Accent { state: HOST_BACKDROP, flags: 0, color: 0, animation: 0 };
+        let _ = f(h, &mut Attribute { what: ACCENT_POLICY, data: &mut accent, size: size_of::<Accent>() });
+    }
+}
+
 /// A pair of windows covering one screen: one that shows things and lets every click through,
 /// and one that is invisible and takes the clicks, but only where something is shown.
 pub fn pair(x: i32, y: i32, w: i32, h: i32) -> Result<(isize, isize)> {
@@ -264,7 +291,9 @@ pub fn pair(x: i32, y: i32, w: i32, h: i32) -> Result<(isize, isize)> {
         for h in [show, input] {
             let on = BOOL(1);
             use windows::Win32::Graphics::Dwm::*;
-            let _ = DwmSetWindowAttribute(h, DWMWA_USE_HOSTBACKDROPBRUSH, &on as *const _ as _, 4);
+            if DwmSetWindowAttribute(h, DWMWA_USE_HOSTBACKDROPBRUSH, &on as *const _ as _, 4).is_err() {
+                backdrop_before_11(h);
+            }
             // Neither shows up in Win+Tab, and "show desktop" leaves them alone.
             let _ = DwmSetWindowAttribute(h, DWMWA_EXCLUDED_FROM_PEEK, &on as *const _ as _, 4);
         }

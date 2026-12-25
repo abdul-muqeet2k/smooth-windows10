@@ -40,7 +40,14 @@ choice!(
     /// Where an AI account is shown.
     Seat { Bar, Panel, Hidden }
 );
-choice!(Glass { Live, Wallpaper, Solid });
+choice!(
+    /// Clear is no blur at all: the bar lets through what is behind it, and panels are solid.
+    Glass { Live, Wallpaper, Solid, Clear }
+);
+choice!(
+    /// What lies behind the whole length of the bar, as with the taskbar of Windows. With nothing, the islands float.
+    Fill { Solid, Blur, Nothing }
+);
 choice!(Theme { Dark, Light, Auto });
 choice!(MotionStyle { Springy, Calm });
 choice!(MotionSpeed { Normal, Relaxed, Snappy });
@@ -160,6 +167,12 @@ pub struct Look {
 #[serde(default)]
 pub struct Bar {
     pub edge: Edge,
+    /// The strip along the edge that the bar takes, and the size of its icons.
+    pub height: f32,
+    pub icon: f32,
+    pub fill: Fill,
+    /// The words in the pill while there is nothing else to say.
+    pub greeting: bool,
     pub order: Vec<Island>,
     pub all_screens: bool,
     pub hide: Hide,
@@ -201,6 +214,8 @@ pub struct SearchCfg {
     pub recent: bool,
     /// Every app below the pins in Start; without it the search still finds them.
     pub all_apps: bool,
+    /// Without uninstallers and second copies among them.
+    pub tidy: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -280,16 +295,26 @@ impl Default for Look {
         }
     }
 }
+impl Bar {
+    /// What the sizes may be, from least to most.
+    pub const HEIGHT: (f32, f32) = (22.0, 70.0);
+    pub const ICON: (f32, f32) = (12.0, 48.0);
+}
 impl Default for Bar {
     fn default() -> Self {
         use Island::*;
         Self {
             edge: Edge::Bottom,
+            // About as high as the taskbar of Windows 10. The original is 58 and 26.
+            height: 30.0,
+            icon: 18.0,
+            fill: Fill::Solid,
+            greeting: true,
             order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai],
             all_screens: true,
             hide: Hide::Never,
             reserve_space: true,
-            magnify: true,
+            magnify: false,
             labels: true,
             pins: None,
             hidden_apps: vec![],
@@ -310,7 +335,7 @@ impl Default for WeatherCfg {
 }
 impl Default for SearchCfg {
     fn default() -> Self {
-        Self { engine: Engine::Google, files: true, recent: true, all_apps: true }
+        Self { engine: Engine::Google, files: true, recent: true, all_apps: true, tidy: true }
     }
 }
 impl Default for Alerts {
@@ -386,6 +411,9 @@ impl Config {
                 self.bar.order.insert(at.min(self.bar.order.len()), must);
             }
         }
+        let within = |v: f32, (least, most): (f32, f32), usual: f32| if v.is_finite() { v.clamp(least, most).round() } else { usual };
+        self.bar.height = within(self.bar.height, Bar::HEIGHT, 34.0);
+        self.bar.icon = within(self.bar.icon, Bar::ICON, 20.0);
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
         if !self.look.accent.is_empty() && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();
@@ -445,5 +473,7 @@ mod tests {
     fn values_are_clamped() {
         let c = Config::parse("[look]\ntint = 9.0\naccent = \"red\"\n[alerts]\nseconds = 0\n");
         assert_eq!((c.look.tint, c.look.accent.as_str(), c.alerts.seconds), (0.95, "", 2));
+        let c = Config::parse("[bar]\nheight = 3\nicon = 900.0\n");
+        assert_eq!((c.bar.height, c.bar.icon), (22.0, 48.0));
     }
 }

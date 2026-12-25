@@ -2,14 +2,14 @@
 use crate::clips::Flight;
 use crate::layout;
 use crate::state::*;
-use crate::surface::{px, Cx, Place, Surface};
+use crate::surface::{dress, px, Cx, Place, Surface};
 use crate::ui::{Ctx, Spot};
 use crate::views;
 use crate::win;
 use smooth_compose::parts::{Frame, Lens};
 use smooth_compose::play::{Away, Carrier, Held, Touch};
-use smooth_compose::{Backdrop, Bitmap, Gfx, GlassStyle, Layer, Thumbs};
-use smooth_core::config::{Edge, Island};
+use smooth_compose::{Backdrop, Bitmap, Gfx, Glass, GlassStyle, Shape, Layer, Thumbs};
+use smooth_core::config::{Edge, Fill, Glass as Kind, Island};
 use smooth_core::{rect, Rect};
 use smooth_motion::Motion;
 use smooth_platform::taskbar::Strip;
@@ -126,6 +126,8 @@ pub struct Overlay {
     gfx: Rc<Gfx>,
     _target: DesktopWindowTarget,
     /// The islands, and what opens above them.
+    /// What lies behind all of the bar.
+    floor: Glass,
     bars: ContainerVisual,
     panels: ContainerVisual,
     touch: Touch,
@@ -180,6 +182,8 @@ impl Overlay {
         let glow = st.pal.accent;
         let touch = Touch::new(gfx, (620.0 * scale, 150.0 * scale), glow.alpha(0.55))?;
         root.Children()?.InsertAtTop(&touch.visual)?;
+        let floor = Glass::new(gfx, (m.w as f32, m.h as f32))?;
+        root.Children()?.InsertAtTop(&floor.root)?;
         root.Children()?.InsertAtTop(&bars)?;
         root.Children()?.InsertAtTop(&panels)?;
         let o = Overlay {
@@ -190,6 +194,7 @@ impl Overlay {
             input,
             gfx: gfx.clone(),
             _target: target,
+            floor,
             bars,
             panels,
             touch,
@@ -235,17 +240,34 @@ impl Overlay {
 
     /// Glass made of a blurred picture of the wallpaper; `None` for live blur or a plain colour.
     pub fn restyle(&mut self, st: &State, motion: Motion, solid: bool, wall: Option<&Rc<Bitmap>>) -> Result<()> {
-        let backdrop = match wall {
-            _ if solid => Backdrop::Solid,
+        let picture = match wall {
             Some(b) => {
                 let l = self.gfx.layer()?;
                 l.paint(b.w as f32, b.h as f32, 1.0, |p| p.image(b, p.area(), 0.0, 1.0))?;
                 l.stretch()?;
                 let brush = l.brush().cast()?;
                 self.wall = Some(l);
-                Backdrop::Wallpaper(brush)
+                Some(Backdrop::Wallpaper(brush))
             }
-            None => Backdrop::Live,
+            None => None,
+        };
+        let mut pal = st.pal;
+        pal.rim = pal.rim.alpha(0.0);
+        let behind = match (st.cfg.bar.fill, &picture) {
+            (Fill::Blur, _) if st.look.transparency && st.cfg.look.glass != Kind::Wallpaper => Backdrop::Live,
+            (Fill::Blur, Some(p)) => p.clone(),
+            _ => {
+                // The colours of the Windows taskbar.
+                pal.solid = smooth_core::color::rgb(if pal.dark { 0x101010 } else { 0xeeeeee });
+                pal.tint = (pal.solid, pal.solid);
+                Backdrop::Solid
+            }
+        };
+        self.floor.style(&GlassStyle::new(&self.gfx, behind, self.scale, 0.0)?, &pal)?;
+        let backdrop = match picture {
+            _ if solid => Backdrop::Solid,
+            Some(p) if st.cfg.look.glass == Kind::Wallpaper => p,
+            _ => Backdrop::Live,
         };
         self.style = GlassStyle::new(&self.gfx, backdrop, self.scale, Self::shadow(st))?;
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
@@ -262,12 +284,12 @@ impl Overlay {
             self.strip = None;
             return;
         }
-        let height = (layout::STRIP * self.scale).round() as i32;
+        let height = (layout::strip(st) * self.scale).round() as i32;
         self.strip.get_or_insert_with(|| Strip::new(self.show, win::STRIP)).set(&self.m, st.cfg.bar.edge == Edge::Top, height);
     }
     /// The part of the monitor the bar needs, down to the edge: `left, top, right, bottom`.
     pub fn area(&self, st: &State) -> (i32, i32, i32, i32) {
-        let (m, h) = (&self.m, ((layout::STRIP + 4.0 - layout::MARGIN) * self.scale).round() as i32);
+        let (m, h) = (&self.m, ((views::bar::dims(st).pill + views::bar::dims(st).margin) * self.scale).round() as i32);
         match st.cfg.bar.edge {
             Edge::Bottom => (m.x, m.y + m.h - h, m.x + m.w, m.y + m.h),
             Edge::Top => (m.x, m.y, m.x + m.w, m.y + h),
@@ -315,7 +337,12 @@ impl Overlay {
                         None if r.w <= s.rect.w && r.h <= s.rect.h => motion.retreat(),
                         _ => motion.panel(),
                     };
+                    // A clear bar turns into a panel that is not, and back.
+                    let turns = matches!(s.what, What::Island(_)) != matches!(what, What::Island(_));
                     s.update(&cx, &what, *r, dirty, spring)?;
+                    if turns {
+                        dress(&cx, &s.glass, &self.style, &what)?;
+                    }
                     if opens || held {
                         s.glass.lift(0.0, motion.feedback())?;
                         // Panels lie above the other islands.
@@ -497,10 +524,25 @@ impl Overlay {
         [&self.sheet, &self.pop, &self.cargo].into_iter().flatten().flat_map(|s| s.page.out.thumbs.iter().map(move |(h, r)| (*h, px(r.offset(s.rect.x, s.rect.y), k)))).collect()
     }
 
+    /// What lies behind all of the bar, in pixels, if there is something and the bar is there.
+    fn floor(&self, st: &State) -> Option<Rect> {
+        let h = (layout::strip(st) * self.scale).round();
+        let y = if st.cfg.bar.edge == Edge::Bottom { self.m.h as f32 - h } else { 0.0 };
+        (st.cfg.bar.fill != Fill::Nothing && self.side == Side::Here).then_some(rect(0.0, y, self.m.w as f32, h))
+    }
     /// Take clicks exactly where there is glass.
     fn mask(&mut self, st: &State) {
         let k = self.scale;
         let mut v: Vec<_> = vec![];
+        // All of it takes clicks, or they would go to what is under it.
+        let floor = self.floor(st);
+        if let Some(r) = floor {
+            v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, 0));
+            let _ = self.floor.move_to(Shape { rect: r, radius: 0.0 }, None);
+        }
+        if self.floor.visible() != floor.is_some() {
+            let _ = if floor.is_some() { self.floor.show() } else { self.floor.hide() };
+        }
         if self.side != Side::Here && !self.kept_off {
             // A thread at the edge brings the bar back.
             let y = if st.cfg.bar.edge == Edge::Bottom { self.m.h - 2 } else { 0 };

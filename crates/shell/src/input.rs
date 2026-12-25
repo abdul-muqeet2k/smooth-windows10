@@ -52,6 +52,11 @@ const WINDOW_DRAG: f32 = 14.0;
 /// How far one notch of the wheel scrolls.
 const NOTCH: f32 = 92.0;
 
+/// A whole number for a slider at `v`.
+fn between((least, most): (f32, f32), v: f32) -> f32 {
+    (least + (most - least) * v).round()
+}
+
 impl App {
     fn index(&self, win: isize) -> Option<usize> {
         self.screens.iter().position(|s| s.input == win)
@@ -527,6 +532,8 @@ impl App {
                 }
             }
             Slide::Tint => self.set(|c| c.look.tint = 0.3 + 0.65 * v),
+            Slide::BarHeight => self.set(|c| c.bar.height = between(smooth_core::config::Bar::HEIGHT, v)),
+            Slide::BarIcon => self.set(|c| c.bar.icon = between(smooth_core::config::Bar::ICON, v)),
         }
     }
     fn slide_end(&mut self, s: &Slide) {

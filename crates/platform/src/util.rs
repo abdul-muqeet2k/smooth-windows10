@@ -140,6 +140,10 @@ pub struct SystemLook {
     pub h24: bool,
     pub polish: bool,
 }
+/// Is this Windows 10? The official releases of Smooth are made for Windows 11 only.
+pub fn before_11() -> bool {
+    reg_text(HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "CurrentBuildNumber").and_then(|b| b.trim().parse::<u32>().ok()).is_some_and(|b| b < 22000)
+}
 pub fn system_look() -> SystemLook {
     const P: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
     unsafe {

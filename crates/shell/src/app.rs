@@ -11,7 +11,7 @@ use crate::win::{self, Call, Ev};
 use smooth_compose::{Bitmap, Gfx};
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Agents, Config, Edge, Glass, Hide, Island, Lang, MotionSpeed, MotionStyle, Seat, Theme};
+use smooth_core::config::{Agents, Config, Edge, Fill, Glass, Hide, Island, Lang, MotionSpeed, MotionStyle, Seat, Theme};
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::release::{Memory, News, Version};
@@ -61,6 +61,10 @@ pub enum Tick {
     /// Icons of what is being started hop again.
     Hop,
     Switcher,
+    /// The bar has another height.
+    Room,
+    /// Explorer has a new taskbar.
+    Explorer,
     Files,
     Towns,
     Rescan,
@@ -450,7 +454,7 @@ impl App {
                 } else if widget.is_some() {
                     1000
                 } else {
-                    2000
+                    3000
                 },
             );
         } else if !stats {
@@ -545,6 +549,18 @@ impl App {
                 self.after(Tick::Look, 2000);
             }
             Tick::Cover => taskbar::cover(),
+            Tick::Room => self.reserve(),
+            Tick::Explorer => {
+                // A new taskbar knows nothing about the old one, nor about our strips.
+                if !self.run.trial {
+                    taskbar::cover_again();
+                }
+                for s in &mut self.screens {
+                    s.forget_strip();
+                }
+                self.reserve();
+                self.after(Tick::Cover, 1500);
+            }
             Tick::Tip => self.show_tip(),
             Tick::Unhover => {
                 if self.soft {
@@ -613,7 +629,7 @@ impl App {
                 self.dirty |= topic::APPS | topic::PILL;
             }
             Tick::Update => {
-                if self.st.cfg.general.updates && !self.st.update.busy() {
+                if self.st.cfg.general.updates && !self.st.update.busy() && !util::before_11() {
                     crate::update::look(&self.link);
                     self.after(Tick::Update, LOOK);
                 }
@@ -685,17 +701,8 @@ impl App {
                 self.dirty |= topic::CLOCK;
             }
             Ev::Power => self.power(),
-            Ev::Explorer => {
-                // A new taskbar knows nothing about the old one, nor about our strips.
-                if !self.run.trial {
-                    taskbar::cover_again();
-                }
-                for s in &mut self.screens {
-                    s.forget_strip();
-                }
-                self.reserve();
-                self.after(Tick::Cover, 1500);
-            }
+            // Every window of ours hears of it, and asking Explorer for the strips again takes long. Once is enough.
+            Ev::Explorer => self.after(Tick::Explorer, 100),
             Ev::Ending => {
                 self.screen_time();
                 self.save();
@@ -868,7 +875,12 @@ impl App {
                 while st.traffic.len() > 60 {
                     st.traffic.pop_front();
                 }
+                let says = |st: &State| [Island::Memory, Island::Disk].map(|i| crate::views::bar::detail(st, i));
+                let was = says(st);
                 st.stats = s;
+                if says(st) != was {
+                    self.dirty |= topic::ROOM;
+                }
                 if let Some(t) = top {
                     st.top = t;
                 }
@@ -1033,20 +1045,28 @@ impl App {
         };
         self.st.pal = Palette::new(dark, accent, cfg.look.tint);
     }
-    /// Without transparency in Windows there is nothing to blur.
+    /// Without transparency in Windows there is nothing to blur live. A picture of the wallpaper needs no help from it.
     fn solid(&self) -> bool {
-        !self.st.look.transparency || self.st.cfg.look.glass == Glass::Solid
+        match self.st.cfg.look.glass {
+            Glass::Live => !self.st.look.transparency,
+            Glass::Wallpaper => false,
+            Glass::Solid | Glass::Clear => true,
+        }
+    }
+    /// Is a blurred wallpaper to be seen somewhere? It also stands in for the live blur of the whole bar.
+    fn wants_walls(&self) -> bool {
+        self.st.cfg.look.glass == Glass::Wallpaper || self.st.cfg.bar.fill == Fill::Blur && !self.st.look.transparency
     }
     pub fn restyle(&mut self) {
-        let solid = self.solid();
+        let (solid, walls) = (self.solid(), self.wants_walls());
         for s in &mut self.screens {
-            let wall = self.walls.get(&s.m.id).filter(|_| self.st.cfg.look.glass == Glass::Wallpaper);
+            let wall = self.walls.get(&s.m.id).filter(|_| walls);
             let _ = s.restyle(&self.st, self.motion, solid, wall);
         }
         self.dirty = topic::ALL;
     }
     pub fn wallpaper(&self) {
-        let v = if self.st.cfg.look.glass == Glass::Wallpaper { self.screens.iter().map(|s| (s.m.id, s.m.x, s.m.y, s.m.w, s.m.h)).collect() } else { vec![] };
+        let v = if self.wants_walls() { self.screens.iter().map(|s| (s.m.id, s.m.x, s.m.y, s.m.w, s.m.h)).collect() } else { vec![] };
         let main = self.screens.first().map_or((0, 0), |s| (s.m.x + s.m.w / 2, s.m.y + s.m.h / 2));
         jobs::wallpaper(&self.link, main, v);
     }
@@ -1696,7 +1716,7 @@ impl App {
         }
     }
     pub fn look_for_update(&mut self) {
-        if !self.st.update.busy() {
+        if !self.st.update.busy() && !util::before_11() {
             self.st.update.stage = Stage::Looking;
             self.dirty |= topic::UPDATE;
             crate::update::look(&self.link);
@@ -1771,6 +1791,15 @@ impl App {
                 self.wallpaper();
             }
             self.after(Tick::Restyle, 25);
+        }
+        if was.bar.fill != now.bar.fill {
+            self.wallpaper();
+            self.after(Tick::Restyle, 25);
+        }
+        if (was.bar.height, was.bar.icon) != (now.bar.height, now.bar.icon) {
+            self.dirty = topic::ALL;
+            // Every window makes room for it, so not with every step of the slider.
+            self.later(Tick::Room, 500);
         }
         if was.general.size != now.general.size || was.bar.edge != now.bar.edge || was.bar.all_screens != now.bar.all_screens {
             let open = self.shown.panel.clone();

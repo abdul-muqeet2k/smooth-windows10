@@ -1,3 +1,36 @@
+# Smooth for Windows 10
+
+[Smooth](https://github.com/fursonek/smooth) by [fursonek](https://github.com/fursonek) replaces the Windows taskbar and Start menu, and is made for Windows 11. This is an unofficial version, changed to run on **Windows 10** (22H2, x64).
+
+## Download
+
+From the [latest release](https://github.com/abdul-muqeet2k/smooth-windows10/releases/latest):
+
+| Your Windows | File | What it is |
+|---|---|---|
+| Windows 10 | `smooth-windows10.zip` | This version. Tested on one PC, build 19045, with two screens |
+| Windows 11 | `smooth-windows11.zip` | The original Smooth 0.4.1, not changed. Newer ones are at the [original project](https://github.com/fursonek/smooth/releases) |
+
+Unzip it and run `smooth.exe`. To try it next to your normal taskbar first, run `smooth.exe --try`. The files are not signed, so Windows may warn about them the first time.
+
+`smooth.exe --quit` ends it and brings your taskbar back; `smooth.exe --restore` does so if anything ever goes wrong.
+
+## What is different on Windows 10
+
+- **Size:** the bar can be 22 to 70 px high, the icons 12 to 48 px (*Settings → Bar*).
+- **Background:** solid like the Windows taskbar, blurred, or none.
+- **Start:** long names take two lines; uninstallers and 32-bit twins are left out of the list (*Settings → Start and search → Tidy app list*).
+- **Greeting:** the words in the middle can be switched off (*Settings → Bar*).
+- **Updates are off,** because an official update would replace this version. Look here for new ones.
+
+Known limits: live blur needs *Transparency effects* in Windows and has not been tested with it on. Smooth runs on top of Windows' own taskbar, so it uses a little more memory and processor time, not less.
+
+The code is in two branches: `windows10` (this one) and `main` (the original for Windows 11). Problems with this version belong [here](https://github.com/abdul-muqeet2k/smooth-windows10/issues), not with the original project. Licence: GPL-3.0, as the original.
+
+---
+
+*The original readme follows.*
+
 <p align="center"><img src="docs/images/banner.webp" width="100%" alt="The bar over three wallpapers: its glass takes their colours while the pill shows music, a message and the volume"></p>
 <h1 align="center">Smooth</h1>
 <p align="center">A shell for Windows 11: a floating bar of glass islands, and one pill that grows into whatever you need.</p>
@@ -103,6 +136,17 @@ Visual Studio C++ build tools, and run `cargo build --release`; the program is t
 `%LOCALAPPDATA%\Smooth`; `config.toml` can be edited by hand.
 
 Needs Windows 11 on x64. So far it has run on one build of Windows, 26300.
+
+**This copy is changed to run on Windows 10** (22H2, build 19045) as well. The changes, made in December 2026 and under the same licence:
+
+- live glass asks for its backdrop the way Windows 10 knows (`crates/shell/src/win.rs`);
+- Segoe UI and Segoe MDL2 Assets stand in for the two fonts that only Windows 11 has (`crates/compose/src/painter.rs`);
+- on Windows 10 it does not look for new versions, because an official release would replace this one.
+- Explorer on Windows 10 keeps showing its taskbars again, so they are made invisible and let clicks through instead of being hidden (`crates/platform/src/taskbar.rs`);
+- the height of the bar (22–70 px, 30 by default) and the size of the icons (12–48 px, 18 by default) can be set, and everything on the bar follows them;
+- the bar can have a background along the whole edge like the taskbar of Windows, solid or blurred, or none (*Settings → Bar → Background*). Live blur needs *Transparency effects* in the Windows settings; without them the blurred wallpaper stands in;
+- the app list in Start is tidied and long names take two lines, and the greeting in the pill can be switched off;
+- icons no longer grow under the pointer unless *Magnify icons* is on, memory and disks are painted only when their numbers change, and the numbers are read every 3 seconds instead of 2.
 
 **Updates** come from inside. When there is a new version, the pill says so; a click shows what is new, and *Update now* brings
 it. Smooth is back within a second or two, with a running timer still running. If the new version does not start, the old one takes its place
